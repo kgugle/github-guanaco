@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>GitHub Guanaco</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script src="core.js" defer></script>
+    <script src="focus-core.js" defer></script>
+    <script src="popup.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="heading">
+        <img
+          class="app-mascot"
+          src="icons/32.png"
+          width="28"
+          height="28"
+          alt=""
+        />
+        <h1>Guanaco</h1>
+        <span id="mode" class="badge">Automatic</span>
+      </div>
+      <p id="repo" class="repository">Connecting to GitHub…</p>
+    </header>
+    <main id="main" hidden>
+      <div class="section-title">
+        <h2>File rules</h2>
+        <span id="rule-count" class="counter">0</span
+        ><button id="pause" class="text-button">Pause here</button>
+      </div>
+      <p class="description">
+        Matching files are marked viewed as you open a PR.
+      </p>
+      <div id="rules"></div>
+      <div id="empty" class="empty">
+        <span class="empty-icon" aria-hidden="true">＊</span
+        ><strong>A little less clicking.</strong>
+        <p>
+          Add your first file pattern. You’re in control of what gets marked
+          viewed.
+        </p>
+      </div>
+      <button id="add" class="add-button">＋ Add file rule</button>
+      <form id="editor" hidden>
+        <div class="section-title">
+          <label for="pattern" id="editor-title">File pattern</label
+          ><span class="badge subtle">Wildcards</span>
+        </div>
+        <input
+          id="pattern"
+          type="text"
+          placeholder="test_*.py"
+          autocomplete="off"
+          spellcheck="false"
+          maxlength="256"
+          aria-describedby="hint preview"
+        />
+        <p id="hint" class="hint">
+          <code>*</code> matches part of a filename. <code>**</code> matches
+          folders.
+        </p>
+        <details id="syntax">
+          <summary>Pattern examples</summary>
+          <dl>
+            <dt>test_*.py</dt>
+            <dd>Test filenames in any folder</dd>
+            <dt>tests/**</dt>
+            <dd>Everything in the tests folder</dd>
+            <dt>*.{json,yml}</dt>
+            <dd>JSON or YAML filenames</dd>
+          </dl>
+        </details>
+        <div id="preview" class="preview" aria-live="polite"></div>
+        <label for="scope" class="scope-label">Apply this rule to</label>
+        <select id="scope">
+          <option value="*">All repositories</option>
+          <option value="repo">This repository only</option>
+        </select>
+        <p id="scope-help" class="hint">
+          You can turn it off for individual repositories.
+        </p>
+        <div class="form-actions">
+          <button id="cancel" type="button">Cancel</button
+          ><button id="save" type="submit" class="primary" disabled>
+            Save rule
+          </button>
+        </div>
+      </form>
+      <details id="review-guide" class="review-guide">
+        <summary>
+          Review guide <span class="guide-summary">Focus on a few files</span>
+        </summary>
+        <div id="focus-progress" class="focus-progress" hidden>
+          <div class="section-title">
+            <strong id="focus-title">Review guide</strong
+            ><span id="focus-count" class="badge"></span>
+          </div>
+          <p id="focus-current" class="focus-current"></p>
+          <p id="focus-note" class="focus-note" hidden></p>
+          <p id="focus-message" class="hint" role="status"></p>
+          <button id="focus-jump" type="button" class="focus-wide">
+            Jump to code
+          </button>
+          <div id="focus-navigation" class="focus-navigation">
+            <button
+              id="focus-previous"
+              type="button"
+              aria-label="Previous step"
+            >
+              ← Previous</button
+            ><button id="focus-next" type="button" aria-label="Next step">
+              Next →
+            </button>
+          </div>
+          <button id="focus-exit" type="button" class="focus-wide">
+            Return to normal
+          </button>
+          <button id="focus-resume" type="button" class="focus-wide">
+            Resume automatic viewing
+          </button>
+        </div>
+        <div id="focus-editor">
+          <label for="focus-input" class="scope-label"
+            >Review files or guide</label
+          >
+          <textarea
+            id="focus-input"
+            rows="3"
+            maxlength="65536"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="src/main.py&#10;src/config.py"
+            aria-describedby="focus-hint focus-preview"
+          ></textarea>
+          <p id="focus-hint" class="hint">
+            Paste exact file paths, one per line, or a JSON review guide.
+          </p>
+          <div id="focus-preview" class="preview" aria-live="polite">
+            Add files to preview your review.
+          </div>
+          <button
+            id="focus-start"
+            type="button"
+            class="primary focus-wide"
+            disabled
+          >
+            Start review
+          </button>
+          <p class="hint">
+            Automatic viewing stays on hold until you resume it.
+          </p>
+        </div>
+      </details>
+    </main>
+    <div id="notice" role="alert" hidden></div>
+    <footer id="footer" hidden>
+      <div class="status-line">
+        <span id="status-dot" aria-hidden="true"></span
+        ><span id="status" role="status"></span>
+      </div>
+      <p id="coverage"></p>
+      <div class="tools">
+        <button id="stop" hidden>Stop loading</button
+        ><button id="continue" hidden>Continue unloaded files</button
+        ><button id="undo" hidden>Undo auto-viewed</button
+        ><button id="retry" hidden>Retry unconfirmed</button
+        ><button id="reset" hidden>Clear exceptions</button>
+      </div>
+    </footer>
+    <div id="unavailable" hidden>
+      <strong>Open a GitHub pull request</strong>
+      <p>
+        Your rules will appear here for that repository. Refresh the PR if you
+        just installed the extension.
+      </p>
+    </div>
+  </body>
+</html>
