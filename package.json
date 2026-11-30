@@ -1,6 +1,6 @@
 {
   "name": "github-guanaco",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Ordered GitHub PR review guides and optional automatic Viewed rules.",

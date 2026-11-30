@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GitHub Guanaco",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Review GitHub PRs with ordered files, local guide notes, and optional automatic Viewed rules.",
   "permissions": ["storage"],
   "background": {

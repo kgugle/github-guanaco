@@ -104,8 +104,8 @@ globalThis.GuanacoFocusView = class {
     this.status.textContent = info.message || "Loading native diff…";
     this.heading.textContent = step.title;
     this.note.textContent = step.note;
-    this.heading.hidden = !info.verified || !info.visible || !step.title;
-    this.note.hidden = !info.verified || !info.visible || !step.note;
+    this.heading.hidden = (!info.verified && !info.retained) || !step.title;
+    this.note.hidden = (!info.verified && !info.retained) || !step.note;
     this.jump.disabled = false;
     this.previous.disabled = state.index === 0;
     this.next.disabled = state.index === p.steps.length - 1;

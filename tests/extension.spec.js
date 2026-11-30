@@ -132,7 +132,8 @@ test('page cannot inspect or submit rules; synthetic popup events cannot save',a
   expect(await page.evaluate(()=>document.getElementById('github-guanaco').shadowRoot)).toBeNull();
   expect(await page.evaluate(()=>document.querySelector('#pattern'))).toBeNull();
   await popup.locator('#add').click();await popup.locator('#pattern').fill('*');await expect(popup.locator('#save')).toBeEnabled();
-  await popup.evaluate(()=>document.getElementById('save').click());
+  await popup.evaluate(()=>{document.getElementById('save').click();document.getElementById('editor').requestSubmit();});
+  await popup.waitForTimeout(200);
   expect((await worker.evaluate(()=>chrome.storage.local.get('settings'))).settings.rules).toEqual([]);
 });
 

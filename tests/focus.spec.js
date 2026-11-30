@@ -193,25 +193,176 @@ test('a pending step write rejects overlapping actions without adopting an older
   expect(await page.evaluate(()=>window.fixture.toggles)).toEqual([]);
 });
 
-for(const mutation of ['text','replacement'])test(`a ${mutation} change to the verified native row invalidates its note`,async({extension})=>{
-  const {page,context,worker}=extension,{popup,tabId}=await setup(extension);
+async function verifiedGuide(extension) {
+  const {page}=extension, {popup,tabId}=await setup(extension);
   const note='Temporary guide note 7291';
   await start(popup,guide([{path:'src/service.py',line:17,side:'right',note}],{title:'Temporary guide title 7291'}));
   await mounted(page,'src/service.py');
   await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(true);
-  const accessibility=await context.newCDPSession(page);
-  expect((await accessibility.send('Accessibility.getFullAXTree')).nodes.some(node=>node.name?.value===note)).toBe(true);
+  await page.evaluate(()=>{
+    window.fixture.menuClicks=0;
+    document.addEventListener('click',e=>{if(e.target.closest('[data-fixture-more]'))window.fixture.menuClicks++;},true);
+  });
+  return {popup,tabId,note};
+}
+async function noteVisible(extension,note) {
+  const cdp=await extension.context.newCDPSession(extension.page);
+  try{return (await cdp.send('Accessibility.getFullAXTree')).nodes.some(node=>node.name?.value===note);}
+  finally{await cdp.detach();}
+}
+
+test('scrolling, hover tools and syntax wrapping preserve notes without menu or navigation theft',async({extension})=>{
+  const {page,worker}=extension,{popup,tabId,note}=await verifiedGuide(extension);
   const stores=await worker.evaluate(async()=>({local:await chrome.storage.local.get(null),session:await chrome.storage.session.get(null)}));
   expect(JSON.stringify(stores.local)).not.toContain('7291');expect(JSON.stringify(stores.session)).toContain(note);
+  await page.evaluate(()=>{window.scrollTo(0,1300);const input=document.createElement('input');input.id='reviewer-input';document.body.append(input);input.focus({preventScroll:true});});
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.visible).toBe(false);
+  const before=await page.evaluate(()=>({y:scrollY,visits:window.fixture.visits.length}));
+  for(let i=0;i<5;i++){
+    await page.evaluate(()=>{
+      const row=document.querySelector('[data-guanaco-anchor]').closest('tr');
+      const text=row.querySelector('[data-diff-cell="text"][data-diff-side="right"]');
+      const source=text.textContent;const syntax=document.createElement('span');syntax.textContent=source;text.replaceChildren(syntax);
+      const button=document.createElement('button');button.textContent='Add comment';text.append(button);
+      const control=document.createElement('button');control.textContent='More actions';row.append(control);control.remove();
+      row.querySelector('[data-diff-cell="text"][data-diff-side="left"]').textContent='Unrelated left-side rendering';
+      document.querySelector('[data-diff-header-wrapper]').append(document.createElement('span'));
+      button.remove();
+    });
+    expect((await state(popup,tabId)).focus.verified).toBe(true);
+    expect(await noteVisible(extension,note)).toBe(true);
+  }
+  expect(await page.evaluate(()=>({y:scrollY,visits:window.fixture.visits.length,menus:window.fixture.menuClicks,focused:document.activeElement.id,toggles:window.fixture.toggles}))).toEqual({...before,menus:0,focused:'reviewer-input',toggles:[]});
+});
+
+test('identical virtualized rows rebind silently without reopening menus or scrolling',async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
+  await page.evaluate(()=>window.scrollTo(0,1300));
+  const before=await page.evaluate(()=>scrollY);
+  await page.evaluate(()=>{const row=document.querySelector('[data-guanaco-anchor]').closest('tr');row.replaceWith(row.cloneNode(true));});
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(true);
+  expect(await noteVisible(extension,note)).toBe(true);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(1);
+  expect(await page.evaluate(()=>({y:scrollY,menus:window.fixture.menuClicks,toggles:window.fixture.toggles}))).toEqual({y:before,menus:0,toggles:[]});
+  await page.evaluate(()=>{
+    const row=document.querySelector('[data-guanaco-anchor]').closest('tr'), parent=row.parentNode, next=row.nextSibling;
+    row.remove();setTimeout(()=>parent.insertBefore(row.cloneNode(true),next),300);
+  });
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(true);
+  expect(await noteVisible(extension,note)).toBe(true);
+  expect(await page.evaluate(()=>window.fixture.menuClicks)).toBe(0);
+});
+
+for(const mutation of ['text','wrong-side','missing'])test(`a real ${mutation} change withdraws the exact anchor and its note`,async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
   await page.evaluate(mutation=>{
-    const row=document.querySelector('[data-guanaco-anchor]').closest('tr');
+    const anchor=document.querySelector('[data-guanaco-anchor]'),row=anchor.closest('tr');
     if(mutation==='text')row.querySelector('[data-diff-cell="text"][data-diff-side="right"]').firstChild.nodeValue='Changed native source text';
-    else row.replaceWith(row.cloneNode(true));
+    else if(mutation==='wrong-side')anchor.dataset.diffSide='left';
+    else row.remove();
   },mutation);
   await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(false);
-  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/rendered diff changed/i);
-  expect((await accessibility.send('Accessibility.getFullAXTree')).nodes.some(node=>node.name?.value===note)).toBe(false);
-  await accessibility.detach();expect(await page.evaluate(()=>window.fixture.toggles)).toEqual([]);
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/source line changed|unavailable/i);
+  expect(await noteVisible(extension,note)).toBe(false);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.fixture.toggles)).toEqual([]);
+});
+
+for(const stale of [false,true])test(`whole-file remount verifies fresh revision evidence (stale=${stale})`,async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
+  await page.evaluate(stale=>{
+    window.scrollTo(0,1300);
+    if(stale)window.fixture.headSha='b'.repeat(40);
+    const region=document.querySelector('main > [role="region"]');region.replaceWith(region.cloneNode(true));
+  },stale);
+  await expect.poll(()=>page.evaluate(()=>window.fixture.menuClicks)).toBe(2);
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(!stale);
+  if(stale)await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/head changed/i);
+  expect(await noteVisible(extension,note)).toBe(!stale);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(stale?0:1);
+  expect(await page.evaluate(()=>({y:scrollY,toggles:window.fixture.toggles}))).toEqual({y:1300,toggles:[]});
+});
+
+test('an offscreen line virtualized for several seconds keeps context and reconnects on return',async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
+  await page.evaluate(()=>window.scrollTo(0,1300));
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.visible).toBe(false);
+  await page.evaluate(()=>{const row=document.querySelector('[data-guanaco-anchor]').closest('tr');window.fixture.savedRow=row;window.fixture.rowParent=row.parentNode;window.fixture.rowNext=row.nextSibling;row.remove();});
+  await page.waitForTimeout(2300);
+  expect((await state(popup,tabId)).focus.verified).toBe(false);
+  expect(await noteVisible(extension,note)).toBe(true);
+  await page.evaluate(()=>window.fixture.rowParent.insertBefore(window.fixture.savedRow.cloneNode(true),window.fixture.rowNext));
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(true);
+  expect(await page.evaluate(()=>({y:scrollY,menus:window.fixture.menuClicks,toggles:window.fixture.toggles}))).toEqual({y:1300,menus:0,toggles:[]});
+});
+
+test('fresh revision evidence in a user-opened menu invalidates stale code without closing the menu',async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
+  await page.evaluate(()=>{window.fixture.headSha='b'.repeat(40);document.querySelector('[data-fixture-more]').click();});
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(false);
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/head changed/i);
+  expect(await noteVisible(extension,note)).toBe(false);
+  await expect(page.locator('[role="menu"]')).toHaveCount(1);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.fixture.menuClicks)).toBe(1);
+});
+
+test('a head change during asynchronous context expansion is rejected before attaching a note',async({extension})=>{
+  const {page,context}=extension,{popup,tabId}=await setup(extension);
+  await context.addInitScript(()=>document.addEventListener('click',event=>{
+    if(!event.target.closest('[data-telemetry-action="shared.diff.toggle_expanded_lines"]'))return;
+    setTimeout(()=>{
+      window.fixture.headSha='b'.repeat(40);
+      const row=document.querySelector('main tr').cloneNode(true);
+      for(const cell of row.querySelectorAll('[data-line-number]'))cell.dataset.lineNumber='999';
+      document.querySelector('main table').append(row);
+    },150);
+  },true));
+  await start(popup,guide([{path:'src/service.py',line:999,side:'right',note:'Must never attach to the changed revision.'}]));
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/head changed/i);
+  expect((await state(popup,tabId)).focus.verified).toBe(false);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(0);
+  expect(await page.evaluate(()=>window.fixture.toggles)).toEqual([]);
+});
+
+test('consecutive file remounts during revision lookup recover without false head mismatch',async({extension})=>{
+  const {page}=extension,{popup,tabId,note}=await verifiedGuide(extension);
+  await page.evaluate(()=>{
+    window.scrollTo(0,1300);
+    let remaining=2;
+    document.addEventListener('click',e=>{
+      if(!e.target.closest('[data-fixture-more]')||remaining<=0)return;remaining--;
+      setTimeout(()=>{document.querySelector('[role="menu"]')?.remove();const region=document.querySelector('main > [role="region"]');const copy=region.cloneNode(true);copy.querySelector('[data-fixture-more]').setAttribute('aria-expanded','false');region.replaceWith(copy);},15);
+    });
+    const region=document.querySelector('main > [role="region"]');region.replaceWith(region.cloneNode(true));
+  });
+  await expect.poll(()=>page.evaluate(()=>window.fixture.menuClicks)).toBeGreaterThanOrEqual(3);
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(true);
+  expect(await noteVisible(extension,note)).toBe(true);
+  expect(await page.evaluate(()=>({y:scrollY,toggles:window.fixture.toggles}))).toEqual({y:1300,toggles:[]});
+});
+
+test('replacing a revision control inside the same header requires fresh SHA evidence',async({extension})=>{
+  const {page}=extension,{popup,tabId}=await verifiedGuide(extension);
+  await page.evaluate(()=>{window.fixture.headSha='b'.repeat(40);const button=document.querySelector('[data-fixture-more]');button.replaceWith(button.cloneNode(true));});
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/head changed/i);
+  expect((await state(popup,tabId)).focus.verified).toBe(false);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(0);
+});
+
+test('a portal menu surviving a file remount cannot verify the replacement file',async({extension})=>{
+  const {page}=extension,{popup,tabId}=await verifiedGuide(extension);
+  await page.evaluate(()=>{
+    document.querySelector('[data-fixture-more]').click();window.fixture.headSha='b'.repeat(40);
+    const region=document.querySelector('main > [role="region"]');region.replaceWith(region.cloneNode(true));
+  });
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.verified).toBe(false);
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/open menu/i);
+  expect(await page.evaluate(()=>window.fixture.menuClicks)).toBe(1);
+  await page.evaluate(()=>document.querySelector('[data-fixture-more]').click());
+  await expect.poll(async()=>(await state(popup,tabId))?.focus?.message||'').toMatch(/head changed/i);
+  expect((await state(popup,tabId)).focus.verified).toBe(false);
+  await expect(page.locator('[data-guanaco-anchor]')).toHaveCount(0);
 });
 
 test('an unavailable renamed path remains an explicit step until the user advances',async({extension})=>{

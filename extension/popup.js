@@ -424,7 +424,7 @@
         ? "You can turn it off for individual repositories."
         : "Only PRs in this repository will use this rule.";
   });
-  $("editor").onsubmit = trusted(async (event) => {
+  const saveRule = async (event) => {
     event.preventDefault();
     if ($("save").disabled) return;
     $("save").disabled = true;
@@ -441,6 +441,19 @@
       preview();
       throw e;
     }
+  };
+  // A scripted click/requestSubmit can create a browser-trusted submit event.
+  // Authorize the originating pointer/keyboard action instead of form submit.
+  $("save").type = "button";
+  $("save").onclick = trusted(saveRule);
+  $("editor").onsubmit = (event) => event.preventDefault();
+  $("editor").onkeydown = trusted((event) => {
+    if (
+      event.key === "Enter" &&
+      !event.isComposing &&
+      [$("pattern"), $("scope")].includes(event.target)
+    )
+      return saveRule(event);
   });
   $("pause").onclick = trusted(() =>
     command({

@@ -52,6 +52,12 @@
   let focusAnchor = null,
     focusRegion = null,
     focusFingerprint = null,
+    focusHeader = null,
+    focusRevisionButton = null,
+    focusRevisionLabel = null,
+    focusRecoveryTimer = null,
+    focusRecoveryDeadline = 0,
+    focusRecoveryOffscreen = false,
     focusBusy = false,
     focusKey = null,
     focusActionBusy = false;
@@ -70,10 +76,22 @@
     renderFocus();
   }
   function clearFocusAnchor() {
-    focusAnchor?.removeAttribute("data-guanaco-anchor");
+    clearTimeout(focusRecoveryTimer);
+    focusRecoveryTimer = null;
+    focusRecoveryDeadline = 0;
+    focusRecoveryOffscreen = false;
+    focusHeader = null;
+    focusRevisionButton = null;
+    focusRevisionLabel = null;
+    removeFocusHighlights();
     focusAnchor = null;
     focusRegion = null;
     focusFingerprint = null;
+  }
+  function removeFocusHighlights() {
+    document
+      .querySelectorAll("[data-guanaco-anchor]")
+      .forEach((el) => el.removeAttribute("data-guanaco-anchor"));
   }
   function renderFocus() {
     const current =
@@ -277,84 +295,112 @@
     );
     if (buttons.length === 1) buttons[0].click();
   }
-  async function renderedRevision(region, path, epoch) {
+  function nativeRevisions(label, path) {
+    const menus = [...document.querySelectorAll('[role="menu"]')].filter(
+      (m) =>
+        m.getAttribute("aria-labelledby") === label &&
+        !m.closest(".markdown-body,.comment-body,pre,code"),
+    );
+    if (menus.length > 1)
+      throw new Error(
+        "GitHub exposed ambiguous file options. Close the menus and retry.",
+      );
+    const links = menus.flatMap((m) => [
+        ...m.querySelectorAll('a[role="menuitem"][href]'),
+      ]),
+      revisions = new Set();
+    for (const link of links) {
+      let url;
+      try {
+        url = new URL(link.href, location.href);
+      } catch {
+        continue;
+      }
+      const prefix = `/${ctx.repo}/blob/`;
+      if (
+        url.origin !== location.origin ||
+        url.username ||
+        url.password ||
+        !url.pathname.toLowerCase().startsWith(prefix.toLowerCase())
+      )
+        continue;
+      const rest = url.pathname.slice(prefix.length),
+        slash = rest.indexOf("/"),
+        sha = rest.slice(0, slash);
+      try {
+        if (
+          /^[a-f0-9]{40}$/i.test(sha) &&
+          decodeURIComponent(rest.slice(slash + 1)) === path
+        )
+          revisions.add(sha.toLowerCase());
+      } catch {}
+    }
+    return revisions;
+  }
+  function revisionButton(region) {
     const header = region.querySelector('[data-diff-header-wrapper="true"]');
     const buttons = [
       ...(header?.querySelectorAll('button[aria-haspopup="true"]') || []),
     ].filter((b) => nativeHeaderButton(b, region));
-    if (buttons.length !== 1)
+    return buttons.length === 1 ? buttons[0] : null;
+  }
+  function remountedError() {
+    const error = new Error(
+      "GitHub is replacing the rendered file. Waiting for its revision evidence…",
+    );
+    error.remounted = true;
+    return error;
+  }
+  async function renderedRevision(region, path, epoch) {
+    const button = revisionButton(region);
+    if (!button)
       throw new Error(
         "Cannot verify this file’s revision in GitHub. Return to normal view or refresh.",
       );
-    const button = buttons[0],
-      label = button.getAttribute("aria-labelledby");
-    if (!label || button.getAttribute("aria-expanded") === "true")
-      throw new Error(
-        "Close the file options menu, then choose Jump to code to retry.",
-      );
-    button.click();
+    const label = button.getAttribute("aria-labelledby");
+    if (!label)
+      throw new Error("GitHub did not expose this file’s revision control.");
+    const openedByUs = button.getAttribute("aria-expanded") !== "true";
+    const previousFocus = document.activeElement;
+    if (openedByUs) button.click();
     try {
       for (let i = 0; i < 20; i++) {
         await sleep(80);
-        if (!focusAlive(epoch) || !region.isConnected) return null;
-        const menus = [...document.querySelectorAll('[role="menu"]')].filter(
-          (m) =>
-            m.getAttribute("aria-labelledby") === label &&
-            !m.closest(".markdown-body,.comment-body,pre,code"),
-        );
-        if (menus.length > 1)
-          throw new Error(
-            "GitHub exposed ambiguous file options. Close the menus and retry.",
-          );
-        const links = menus.flatMap((m) => [
-            ...m.querySelectorAll('a[role="menuitem"][href]'),
-          ]),
-          revisions = new Set();
-        for (const link of links) {
-          let url;
-          try {
-            url = new URL(link.href, location.href);
-          } catch {
-            continue;
-          }
-          const prefix = `/${ctx.repo}/blob/`;
-          if (
-            url.origin !== location.origin ||
-            url.username ||
-            url.password ||
-            !url.pathname.toLowerCase().startsWith(prefix.toLowerCase())
-          )
-            continue;
-          const rest = url.pathname.slice(prefix.length),
-            slash = rest.indexOf("/"),
-            sha = rest.slice(0, slash);
-          try {
-            if (
-              /^[a-f0-9]{40}$/i.test(sha) &&
-              decodeURIComponent(rest.slice(slash + 1)) === path
-            )
-              revisions.add(sha.toLowerCase());
-          } catch {}
-        }
+        if (!focusAlive(epoch)) return null;
+        if (
+          !region.isConnected ||
+          revisionButton(region) !== button ||
+          button.getAttribute("aria-labelledby") !== label
+        )
+          throw remountedError();
+        const revisions = nativeRevisions(label, path);
         if (revisions.size > 1)
           throw new Error(
             "GitHub exposed more than one file revision. Refresh and regenerate the guide.",
           );
-        if (revisions.size === 1) return [...revisions][0];
+        if (revisions.size === 1)
+          return { sha: [...revisions][0], button, label };
       }
       throw new Error(
         "GitHub did not expose a revision for this file. The anchor is unavailable.",
       );
     } finally {
       if (
+        openedByUs &&
         focusAlive(epoch) &&
         nativeHeaderButton(button, region) &&
         button.getAttribute("aria-expanded") === "true"
       )
         button.click();
+      if (
+        openedByUs &&
+        document.activeElement === button &&
+        previousFocus?.isConnected
+      )
+        previousFocus.focus({ preventScroll: true });
     }
   }
-  async function runFocus() {
+  async function runFocus({ passive = false } = {}) {
     if (
       !ready ||
       !focusState?.active ||
@@ -368,8 +414,10 @@
     focusKey = key;
     focusBusy = true;
     const epoch = focusEpoch;
+    const expectedSource = passive ? focusFingerprint : null;
     try {
       if (new URL(location.href).searchParams.get("mode") !== "single") {
+        if (passive) return;
         const url = new URL(location.href);
         url.searchParams.set("mode", "single");
         url.hash = "";
@@ -390,7 +438,7 @@
           "File unavailable: it may be missing, renamed, filtered out, or not loaded by GitHub. This step has not been skipped.",
         );
       if (!target.link.isConnected) return;
-      target.link.click();
+      if (!passive) target.link.click();
       let region,
         entry,
         expanded = false;
@@ -400,6 +448,7 @@
         entry = GitHub.scan().entries.get(step.path);
         region = entry?.control.closest('[role="region"][id^="diff-"]');
         if (
+          !passive &&
           !expanded &&
           region?.id === target.hash.slice(1) &&
           !region.querySelector('[data-diff-cell="text"]')
@@ -418,15 +467,20 @@
           "GitHub has not loaded this exact file. Choose Jump to code to retry.",
         );
       if (!focusAlive(epoch)) return;
+      const revisionHeader = region.querySelector(
+        '[data-diff-header-wrapper="true"]',
+      );
+      let revisionProof = null;
       if (focusState.payload.headSha) {
-        const sha = await renderedRevision(region, step.path, epoch);
+        revisionProof = await renderedRevision(region, step.path, epoch);
         if (!focusAlive(epoch)) return;
-        if (sha !== focusState.payload.headSha)
+        if (revisionProof?.sha !== focusState.payload.headSha)
           throw new Error(
             "Head changed or this diff uses another revision. Refresh the PR and regenerate the guide; no note is attached.",
           );
       }
-      let anchor = region;
+      let anchor = region,
+        expandedLines = false;
       if (step.line) {
         const find = () =>
           [
@@ -444,11 +498,13 @@
             '[data-diff-header-wrapper="true"] button[data-telemetry-action="shared.diff.toggle_expanded_lines"]',
           );
           if (
+            !passive &&
             nativeHeaderButton(expand, region) &&
             /expand/i.test(
               expand.getAttribute("aria-label") || expand.textContent || "",
             )
           ) {
+            expandedLines = true;
             expand.click();
             for (let i = 0; i < 30; i++) {
               await sleep(100);
@@ -469,23 +525,46 @@
         throw new Error(
           "The file header loaded, but GitHub has not exposed its diff. Expand it using GitHub, then choose Jump to code.",
         );
+      if (expandedLines && focusState.payload.headSha) {
+        revisionProof = await renderedRevision(region, step.path, epoch);
+        if (!focusAlive(epoch)) return;
+        if (revisionProof?.sha !== focusState.payload.headSha)
+          throw new Error(
+            "Head changed while GitHub expanded the diff. Refresh the PR and regenerate the guide; no note is attached.",
+          );
+      }
       if (!focusAlive(epoch)) return;
       if (
+        (revisionProof &&
+          (revisionButton(region) !== revisionProof.button ||
+            revisionProof.button.getAttribute("aria-labelledby") !==
+              revisionProof.label)) ||
+        region.querySelector('[data-diff-header-wrapper="true"]') !==
+          revisionHeader ||
         !currentFocusRegion(step.path, region) ||
         !anchor.isConnected ||
         !region.contains(anchor)
       )
+        throw remountedError();
+      const source = step.line ? anchorSource(anchor, step.side) : null;
+      if (
+        step.line &&
+        (source === null ||
+          (expectedSource !== null && source !== expectedSource))
+      )
         throw new Error(
-          "The rendered file changed. Choose Jump to code to verify again.",
+          "The selected source line changed. Refresh the PR and regenerate the guide; no note is attached.",
         );
       clearFocusAnchor();
       focusAnchor = anchor;
       focusRegion = region;
-      focusFingerprint = step.line
-        ? anchor.closest('tr,[role="row"]')?.textContent
-        : null;
+      focusFingerprint = source;
+      focusHeader = region.querySelector('[data-diff-header-wrapper="true"]');
+      focusRevisionButton = revisionProof?.button || null;
+      focusRevisionLabel = revisionProof?.label || null;
       anchor.setAttribute("data-guanaco-anchor", "");
-      anchor.scrollIntoView({ block: step.line ? "center" : "start" });
+      if (!passive)
+        anchor.scrollIntoView({ block: step.line ? "center" : "start" });
       focusInfo = {
         message: step.line
           ? "Verified native diff anchor."
@@ -496,7 +575,13 @@
       renderFocus();
       updateFocusVisibility();
     } catch (error) {
-      if (focusAlive(epoch)) focusError(error.message);
+      if (focusAlive(epoch)) {
+        if (error.remounted && passive) {
+          // Keep the old source proof for a subsequent exact rebind. A lost DOM
+          // node is not evidence of a different SHA, and never triggers navigation.
+          waitForFocusAnchor(true);
+        } else focusError(error.message);
+      }
     } finally {
       focusBusy = false;
       if (epoch !== focusEpoch) {
@@ -505,24 +590,172 @@
       }
     }
   }
+  // Only source text on the selected side is evidence. Hover buttons, comment
+  // controls, syntax spans and the other side of a split diff are not source.
+  function anchorSource(anchor, side) {
+    const row = anchor.closest('tr,[role="row"]');
+    if (!row) return null;
+    const cells = [...row.querySelectorAll('[data-diff-cell="text"]')].filter(
+      (cell) =>
+        !cell.hasAttribute("data-diff-side") ||
+        cell.getAttribute("data-diff-side") === side,
+    );
+    if (cells.length !== 1) return null;
+    const copy = cells[0].cloneNode(true);
+    copy
+      .querySelectorAll(
+        'button,[role="button"],svg,.comment-body,.markdown-body,[role="menu"],[role="tooltip"]',
+      )
+      .forEach((el) => el.remove());
+    return copy.textContent;
+  }
+  function selectedAnchor(region, step) {
+    if (!step.line) return region;
+    const cells = [
+      ...region.querySelectorAll('[data-diff-cell="line-number"]'),
+    ].filter(
+      (el) =>
+        el.getAttribute("data-line-number") === String(step.line) &&
+        el.getAttribute("data-diff-side") === step.side,
+    );
+    return cells.length === 1 ? cells[0] : null;
+  }
+  function waitForFocusAnchor(virtualized = false) {
+    removeFocusHighlights();
+    if (!focusRecoveryDeadline) {
+      focusRecoveryDeadline = Date.now() + 2000;
+      focusRecoveryOffscreen = virtualized && !focusInfo.visible;
+    }
+    if (Date.now() >= focusRecoveryDeadline) {
+      focusAnchor?.removeAttribute("data-guanaco-anchor");
+      focusInfo = {
+        message:
+          "The selected file or line is unavailable in the rendered diff. No nearby line was substituted.",
+        verified: false,
+        visible: false,
+        retained: focusRecoveryOffscreen && focusHeader?.isConnected,
+      };
+      if (focusInfo.retained)
+        focusInfo.message =
+          "The selected line is outside GitHub’s rendered diff. Its review context remains here; the anchor will reconnect when the line returns.";
+      renderFocus();
+      return;
+    }
+    // Virtualized rows may disappear briefly. Keep the context, but explicitly
+    // withdraw the anchor proof until the exact source is present again.
+    focusAnchor?.removeAttribute("data-guanaco-anchor");
+    focusInfo = {
+      message: "Waiting for GitHub to render the selected line…",
+      verified: false,
+      visible: false,
+      retained: true,
+    };
+    renderFocus();
+    if (!focusRecoveryTimer)
+      focusRecoveryTimer = setTimeout(() => {
+        focusRecoveryTimer = null;
+        checkFocus();
+      }, 120);
+  }
+  function exposedRevisionChanged(region, path) {
+    const header = region.querySelector('[data-diff-header-wrapper="true"]');
+    const buttons = [
+      ...(header?.querySelectorAll('button[aria-haspopup="true"]') || []),
+    ].filter((b) => nativeHeaderButton(b, region));
+    return buttons.some((button) => {
+      const label = button.getAttribute("aria-labelledby");
+      if (!label) return false;
+      const revisions = nativeRevisions(label, path);
+      return [...revisions].some((sha) => sha !== focusState.payload.headSha);
+    });
+  }
   function checkFocus() {
-    if (!focusState?.active) return;
-    const step = focusState.payload.steps[focusState.index];
-    if (
-      focusInfo.verified &&
-      (!currentFocusRegion(step.path, focusRegion) ||
-        !focusAnchor?.isConnected ||
-        (step.line &&
-          (focusAnchor.getAttribute("data-line-number") !== String(step.line) ||
-            focusAnchor.getAttribute("data-diff-side") !== step.side)) ||
-        (focusFingerprint !== null &&
-          focusAnchor.closest('tr,[role="row"]')?.textContent !==
-            focusFingerprint))
-    ) {
-      ++focusEpoch;
-      focusError(
-        "The rendered diff changed. Choose Jump to code to verify this step again.",
-      );
+    if (!focusState?.active || focusBusy || !focusAlive(focusEpoch)) return;
+    if (focusHeader) {
+      const step = focusState.payload.steps[focusState.index];
+      const entry = GitHub.scan().entries.get(step.path);
+      const region = entry?.control.closest('[role="region"][id^="diff-"]');
+      if (!currentFocusRegion(step.path, region)) {
+        waitForFocusAnchor();
+        return;
+      }
+      try {
+        if (
+          focusState.payload.headSha &&
+          exposedRevisionChanged(region, step.path)
+        ) {
+          focusError(
+            "Head changed or this diff uses another revision. Refresh the PR and regenerate the guide; no note is attached.",
+          );
+          return;
+        }
+      } catch (error) {
+        focusError(error.message);
+        return;
+      }
+      const anchor = selectedAnchor(region, step);
+      if (!anchor) {
+        waitForFocusAnchor(true);
+        return;
+      }
+      if (step.line && anchorSource(anchor, step.side) !== focusFingerprint) {
+        focusError(
+          "The selected source line changed. Refresh the PR and regenerate the guide; no note is attached.",
+        );
+        return;
+      }
+      if (
+        region !== focusRegion ||
+        region.querySelector('[data-diff-header-wrapper="true"]') !==
+          focusHeader ||
+        (focusState.payload.headSha &&
+          (revisionButton(region) !== focusRevisionButton ||
+            focusRevisionButton?.getAttribute("aria-labelledby") !==
+              focusRevisionLabel))
+      ) {
+        removeFocusHighlights();
+        // Portaled menus can outlive the control that opened them. Never use
+        // pre-remount portal contents as proof for a replacement control, and
+        // never dismiss a menu the reviewer is using. Its removal retriggers us.
+        if (document.querySelector('[role="menu"]')) {
+          focusInfo = {
+            message:
+              "Waiting for the open menu to close before verifying the remounted file…",
+            verified: false,
+            visible: false,
+            retained: true,
+          };
+          renderFocus();
+          return;
+        }
+        // A remounted file needs new revision evidence. This bounded recovery
+        // never clicks the file tree, expands lines or scrolls the page.
+        focusKey = null;
+        focusInfo = {
+          message: "Verifying the remounted file revision…",
+          verified: false,
+          visible: false,
+        };
+        renderFocus();
+        void runFocus({ passive: true });
+        return;
+      }
+      clearTimeout(focusRecoveryTimer);
+      focusRecoveryTimer = null;
+      focusRecoveryDeadline = 0;
+      if (anchor !== focusAnchor || !focusInfo.verified) {
+        focusAnchor?.removeAttribute("data-guanaco-anchor");
+        focusAnchor = anchor;
+        anchor.setAttribute("data-guanaco-anchor", "");
+        focusInfo = {
+          message: step.line
+            ? "Verified native diff anchor."
+            : "Selected native diff is open.",
+          verified: true,
+          visible: true,
+        };
+        renderFocus();
+      }
     }
     updateFocusVisibility();
     void runFocus();
@@ -1118,18 +1351,10 @@
       return true;
     }
   });
-  new MutationObserver((records) => {
-    // A verified note never survives a change to its native diff subtree.
-    // Text-node edits do not necessarily create childList records.
-    if (
-      focusInfo.verified &&
-      records.some((record) => focusRegion?.contains(record.target))
-    ) {
-      ++focusEpoch;
-      focusError(
-        "The rendered diff changed. Choose Jump to code to verify this step again.",
-      );
-    }
+  new MutationObserver(() => {
+    // Check exact anchor semantics, not arbitrary descendants such as GitHub's
+    // hover tools or our own highlight. Rebinding identical rows is read-only.
+    checkFocus();
     schedule();
   }).observe(document.documentElement, {
     childList: true,
