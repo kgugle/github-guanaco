@@ -1,0 +1,14 @@
+name: Feature request
+description: Describe a review task Guanaco could support better.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the review workflow using fictional examples, without private code or repository details.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Suggested behavior

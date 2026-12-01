@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible problem using fictional data.
+body:
+  - type: markdown
+    attributes:
+      value: "Keep private code, PR links, guide payloads, and tokens out of this report. Report vulnerabilities through the private security link instead."
+  - type: input
+    id: versions
+    attributes:
+      label: Extension, browser, and operating system versions
+      placeholder: Guanaco 0.4.2, Chrome version, operating system
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use invented paths and minimal sample inputs.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+    validations:
+      required: true

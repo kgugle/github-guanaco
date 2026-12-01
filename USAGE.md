@@ -2,15 +2,15 @@
 
 Less clicking when reviewing a pull request. Add a file pattern like `test_*.py`, preview the matching files, and let the extension mark them **Viewed** automatically.
 
-A small local extension for Chrome and Brave. No preset rules, runtime dependencies, API tokens, analytics, or build step.
+A local extension for Chrome and compatible Chromium-based desktop browsers. No preset rules, runtime dependencies, API tokens, analytics, or build step.
 
 ## Install
 
 ```sh
-gh repo clone kgugle/github-guanaco
+git clone https://github.com/kgugle/github-guanaco.git
 ```
 
-1. Open `brave://extensions` or `chrome://extensions` and enable **Developer mode**.
+1. Use your preferred supported browser. In Chrome, open `chrome://extensions` and enable **Developer mode**. In another Chromium-based browser, use its **Manage extensions** page.
 2. Choose **Load unpacked**, then select the checkout's **`extension`** directory.
 3. Refresh any open GitHub tabs.
 4. Open a pull request, then click **Guanaco** at the bottom right or use its browser toolbar icon.
@@ -85,7 +85,7 @@ For line notes, paste a revision-pinned JSON spec:
 }
 ```
 
-Replace the example SHA with the actual current full commit SHA. Tours support 1–10 steps, exact paths, one-based lines, and lowercase `left`/`right`. Repeated files are allowed. Notes are plain text and local, never GitHub comments. The right-hand guide shows progress and the note when its verified anchor is on screen. **Jump to code** returns to the anchor.
+Replace the example SHA with the actual current full commit SHA. Tours support 1–10 steps, exact paths, one-based lines, and lowercase `left`/`right`. Repeated files are allowed. Notes are plain text and local, never GitHub comments. The right-hand guide shows progress and keeps the note readable as you scroll. Identical virtualized rows reconnect automatically; temporary unmounts are labeled until the exact anchor returns. A different source line or revision remains a visible blocker. **Jump to code** returns to the anchor.
 
 For an explicit-target file list, use `{"version":1,"repo":"alice/widget","pr":12,"files":["src/input.py","src/graph.py"]}`. Use `files` or `steps`, not both. File lists support up to 100 unique paths; duplicate paths keep their first position. Titles have a 120-character limit, notes 2,000 characters, and the whole spec 65,536 characters. Whitespace in exact paths is significant.
 
@@ -103,12 +103,16 @@ No telemetry, remote scripts, network fetches, API tokens, or external message e
 
 See [SECURITY.md](SECURITY.md) for the threat model, validation boundaries, resource limits, audit evidence, and residual risks. Old raw-regex rules from 0.1 are not executed or silently reinterpreted; recreate them using file patterns.
 
+## Support
+
+See [SUPPORT.md](SUPPORT.md) for troubleshooting and safe bug reports. Use [private vulnerability reporting](https://github.com/kgugle/github-guanaco/security/advisories/new) for security issues.
+
 ## Development
 
 Node.js 22 or later:
 
 ```sh
-npm ci
+npm ci --ignore-scripts
 npx playwright install chromium
 npm test
 ```

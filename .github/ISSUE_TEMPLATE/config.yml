@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/kgugle/github-guanaco/security/advisories/new
+    about: Do not disclose vulnerabilities or private data in public issues.
+  - name: Installation and troubleshooting
+    url: https://github.com/kgugle/github-guanaco/blob/main/SUPPORT.md
+    about: Check installation, reload, guide, and file-loading instructions.

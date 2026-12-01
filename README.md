@@ -2,38 +2,73 @@
 
 # GitHub Guanaco
 
-A little review buddy for large GitHub pull requests. Guanaco brings an ordered set of files into view, puts an agent’s notes beside the code, and lets you work through the changes without losing your place.
+Review a large pull request in an order that makes sense. Guanaco opens the files you choose, keeps local notes beside the diff, and walks you through the changes one step at a time.
 
-**[Agent skill and guide spec →](skills/github-review-tour/SKILL.md)**
+A browser extension for github.com. Install it locally in Chrome or a compatible Chromium-based desktop browser. No account setup, API key, or build step.
 
-## Review a PR in a useful order
+[Install](#install) · [Use with an agent](#use-with-an-agent) · [Usage](USAGE.md) · [Security](SECURITY.md) · [Support](SUPPORT.md)
 
-A large PR often needs an explanation that follows the code’s flow: start with the input contract, move to the implementation, then inspect the caller. An agent can load the bundled skill, verify the current PR head and line numbers, and write a small JSON guide. Paste it into Guanaco’s popup to open those files in order, with a note beside each selected line.
+## Follow the change
 
-The guide uses GitHub’s actual diffs. Previous and Next move between steps, the highlighted line shows where to look, and Return to normal view brings back your previous view. Notes stay local; they are never posted as review comments. If a file or line is unavailable, or its rendered revision differs from the guide’s head SHA, Guanaco shows the problem instead of attaching a note somewhere else.
+Start at the input, move through the implementation, then inspect the caller. An agent can prepare that sequence with a short explanation at each line. **Next** and **Previous** move through GitHub’s actual diffs; **Return to normal view** restores your previous view.
 
-You can also paste a plain list of exact paths for a focused file review. Explicit selections include tests, build files, and already-viewed files when you ask for them. Focusing a file does not mark it Viewed.
+Notes stay readable as you scroll. Each line note is tied to an exact file, diff side, line number, and commit. If Guanaco cannot verify the anchor, it tells you why. Notes are local and are never posted as GitHub comments. Opening or navigating a guide does not mark files Viewed.
 
-For routine files, optional wildcard rules such as `test_*.py` can mark matches Viewed automatically. Rules can apply everywhere or to one repository, with immediate previews and per-repo switches. Guanaco visits unloaded matching files through GitHub’s file tree, reports failed loads, and lets you undo its changes. It ships with no default rules. Automatic viewing pauses during a guided review and stays paused for that tab until you explicitly resume it.
+![Guanaco review guide showing an ordered step, a local explanation, and navigation beside placeholder diff rows.](docs/images/review-guide.png)
 
-## Install locally
+*Illustrative demo using the real extension UI. All repository names and paths are fictional; diff rows are placeholders with no source code.*
 
-```sh
-gh repo clone kgugle/github-guanaco
-```
+## Skip routine clicks
 
-1. In Brave, open `brave://extensions` and enable Developer mode. Chrome also supports unpacked installation.
-2. Choose Load unpacked and select the checkout’s `extension` directory.
-3. Refresh your GitHub PR tab and open Guanaco from the toolbar.
+Optional file rules mark matching files **Viewed**. Enter a wildcard such as `test_*.py`, check the matching paths, and save it for one repository or all repositories. Saving enables the rule immediately; typing a draft only previews it. There are no default rules.
 
-There is no build step. Keep the checkout in place. To update, run `git pull --ff-only`, reload the extension, and refresh the PR. Pause the repository first if automatic viewing must remain off during setup; extension reload clears temporary guides.
+Guanaco can visit unloaded matches through GitHub’s file tree, report failed loads, and undo files it marked during the current visit. Entering a guide pauses automatic viewing. Files you explicitly select remain available, including tests and already-viewed files.
 
-For agents, install the `skills/github-review-tour` folder in your agent’s skills directory, or point the agent directly at its `SKILL.md`. It includes the payload contract, tab selection, revision checks, reload procedure, and verification steps. It works with any repository on github.com.
+<img src="docs/images/file-rules.png" width="384" alt="Guanaco rule editor previewing two fictional test filenames before saving a repository-scoped rule.">
 
-## Permissions and limits
+*Illustrative demo. These sample rules and files are not installed by default.*
 
-Guanaco uses local storage and access to github.com. It has no runtime dependencies, analytics, API tokens, remote scripts, or extension-initiated network requests. Input validation, tab/PR binding, bounded work, and checks before native Viewed clicks protect the review workflow. See [SECURITY.md](SECURITY.md) for the threat model and remaining limits.
+## Install
 
-Guides support up to 10 line-specific steps or 100 exact paths. GitHub controls diff loading and rendering; missing or filtered files remain visible as unavailable steps. Guanaco is an independent extension and is not affiliated with GitHub.
+Use your usual browser if it supports Chromium extensions (Chromium 127 or later). Chrome is supported. Firefox, Safari, mobile browsers, and GitHub Enterprise hostnames are not currently supported.
 
-[Full usage guide](USAGE.md) · [Development and tests](CONTRIBUTING.md) · [Agent skill](skills/github-review-tour/SKILL.md)
+1. Download this repository using **Code → Download ZIP** and extract it, or clone it:
+
+   ```sh
+   git clone https://github.com/kgugle/github-guanaco.git
+   ```
+
+2. In Chrome, enter `chrome://extensions` in the address bar. In another supported browser, open **Manage extensions**.
+3. Enable **Developer mode**, choose **Load unpacked**, and select the **`extension`** folder inside the checkout, not the repository root.
+4. Pin **GitHub Guanaco** from the extensions menu, refresh your GitHub PR tab, and open **Files changed**.
+5. Click Guanaco’s toolbar icon. Open **Review guide**, paste one exact file path per line, and choose **Start review**. Or choose **Add file rule** to preview a wildcard.
+
+Keep the extracted or cloned folder in place. This is an unpacked extension; it does not update itself and is not distributed through the Chrome Web Store. These steps follow Chrome’s [unpacked installation workflow](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked).
+
+### Update or remove
+
+For a Git checkout, run `git pull --ff-only` from its folder. For a ZIP install, replace the files in the installed folder with a newly extracted copy. Then click **Reload** on Guanaco’s card in **Manage extensions** and refresh the PR tab.
+
+Before reloading, use **Pause here** if you have active rules and want to prevent Viewed changes during setup. Save your guide payload: reloading clears temporary guides. Paste it again after the refresh, then restore your repository’s pause setting once the guide is active. Returning to normal view keeps automatic viewing on hold until you explicitly resume it.
+
+To uninstall, choose **Remove** on the extension card. Local settings are removed; Viewed changes already saved by GitHub remain.
+
+## Use with an agent
+
+The bundled [review-tour skill](skills/github-review-tour/SKILL.md) teaches an agent to prepare a guide and open it in your existing PR tab. Copy `skills/github-review-tour` into your agent’s skills directory, or ask it to read the file directly. For Codex, the usual location is `~/.codex/skills/github-review-tour/`.
+
+Ask:
+
+> Use the github-review-tour skill to guide me through this PR. Verify the current commit, choose the files that explain the change, and add notes at the lines I should inspect. Use my existing browser tab and preserve Viewed status.
+
+The agent checks the current PR head and writes a small JSON payload with ordered filenames, lines, diff sides, and plain-text notes. It pastes that payload into **Review files or guide**, then verifies the visible step. If browser control is unavailable, you can paste the same payload yourself. The skill includes the complete format, browser selection, reload recovery, and checks for missing or stale anchors. Guanaco does not run an AI model or send code to one; the agent you choose has its own access and data policies.
+
+## Privacy, limits, and help
+
+The extension requests local storage and access to `github.com` only. It has no runtime dependencies, telemetry, remote scripts, or extension-initiated network requests. GitHub sends its normal requests when Viewed controls change. Rules stay in your browser profile; guides are temporary. See [SECURITY.md](SECURITY.md) for the controls, tests, and remaining risks.
+
+Tours support up to 10 line-specific steps; file-only groups support up to 100 paths. GitHub controls which diffs are available. Filtered, missing, or unverified files are reported instead of silently skipped. Guanaco is independent of GitHub and is not affiliated with or endorsed by GitHub.
+
+For troubleshooting and bug reports, see [Support](SUPPORT.md). To contribute or reproduce the demo screenshots, see [Development](CONTRIBUTING.md).
+
+Licensed under [MIT](LICENSE).

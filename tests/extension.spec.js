@@ -167,6 +167,32 @@ test('popup CSP blocks outbound requests',async({extension})=>{
   expect(blocked).toBe(true);
 });
 
+test('popup CSP blocks remote assets and inline scripts while packaged UI still works',async({extension})=>{
+  const popup=await setup(extension),escaped=[];
+  await extension.context.route('https://blocked.invalid/**',route=>{
+    escaped.push(route.request().url());return route.abort();
+  });
+  await popup.evaluate(()=>{
+    window.policyViolations=[];
+    document.addEventListener('securitypolicyviolation',event=>window.policyViolations.push(event.effectiveDirective));
+    const image=new Image();image.src='https://blocked.invalid/image';document.body.append(image);
+    const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href='https://blocked.invalid/style';document.head.append(stylesheet);
+    const frame=document.createElement('iframe');frame.src='https://blocked.invalid/frame';document.body.append(frame);
+    const script=document.createElement('script');script.src='https://blocked.invalid/script';document.head.append(script);
+    const inline=document.createElement('script');inline.textContent='window.injectedScriptRan=true';document.head.append(inline);
+    void new FontFace('remote','url(https://blocked.invalid/font)').load().catch(()=>{});
+  });
+  await expect.poll(()=>popup.evaluate(()=>[...new Set(window.policyViolations)].sort())).toEqual([
+    'font-src','frame-src','img-src','script-src-elem','style-src-elem',
+  ]);
+  expect(escaped).toEqual([]);
+  expect(await popup.evaluate(()=>window.injectedScriptRan)).toBeUndefined();
+  expect(await popup.locator('.app-mascot').evaluate(image=>image.complete&&image.naturalWidth>0)).toBe(true);
+  expect(await popup.locator('body').evaluate(body=>getComputedStyle(body).width)).toBe('384px');
+  await save(popup);
+  await expect(viewed(extension.page)).toHaveAttribute('aria-pressed','true');
+});
+
 test('preview exposes bidirectional control characters instead of hiding their effect',async({extension})=>{
   const {page}=extension,popup=await setup(extension);
   await page.evaluate(()=>{

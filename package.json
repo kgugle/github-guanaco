@@ -1,6 +1,6 @@
 {
   "name": "github-guanaco",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Ordered GitHub PR review guides and optional automatic Viewed rules.",
@@ -8,9 +8,11 @@
     "test": "node --test tests/*.test.js && playwright test",
     "test:unit": "node --test tests/*.test.js",
     "test:browser": "playwright test",
-    "icons": "node scripts/render-icons.mjs"
+    "icons": "node scripts/render-icons.mjs",
+    "screenshots": "node scripts/readme-screenshots.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1"
-  }
+  },
+  "license": "MIT"
 }
